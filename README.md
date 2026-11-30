@@ -99,10 +99,14 @@ Ensure `.env` has `LENDLOOP_WEBHOOK_SECRET`, `CONVEX_HTTP_URL` (your `.convex.si
 docker compose up -d
 ```
 
-Import the three workflows into n8n (either via the n8n UI at [http://localhost:5678](http://localhost:5678) from `n8n/workflows/`, or via CLI inside the container):
+Import and publish the three workflows into n8n (either via the n8n UI at [http://localhost:5678](http://localhost:5678) from `n8n/workflows/`, or via CLI inside the container):
 
 ```bash
 docker compose exec n8n n8n import:workflow --separate --input=/home/node/workflows
+docker compose exec n8n n8n publish:workflow --id=lendloop-error-handler
+docker compose exec n8n n8n publish:workflow --id=lendloop-request-notification
+docker compose exec n8n n8n publish:workflow --id=lendloop-overdue-reminders
+docker compose restart n8n
 ```
 
 Open [http://localhost:5678](http://localhost:5678), verify that **LendLoop Error Handler**, **LendLoop Request Notification**, and **LendLoop Daily Overdue Reminders** are active, and check that `LendLoop Error Handler` is selected as the Error Workflow in the settings of the two operational workflows.
