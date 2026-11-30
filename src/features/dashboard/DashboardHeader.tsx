@@ -30,14 +30,14 @@ export function DashboardHeader({
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <BrandMark />
           <span className="hidden text-xs text-stone-500 sm:inline">
             Borrow what you need. Lend what you don&apos;t.
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {role === "admin" && (
             <span className="inline-flex items-center gap-1 rounded-full bg-stone-900 px-2.5 py-0.5 text-xs font-medium text-stone-100">
               <Shield className="h-3 w-3" />
@@ -58,7 +58,7 @@ export function DashboardHeader({
         </div>
       </div>
 
-      <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 pb-2 sm:px-6">
+      <nav className="mx-auto flex max-w-6xl flex-wrap gap-1 px-4 pb-2 sm:px-6">
         <TabButton
           active={activeTab === "all"}
           onClick={() => onSelectTab("all")}
