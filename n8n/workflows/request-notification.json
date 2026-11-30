@@ -1,0 +1,170 @@
+{
+  "id": "lendloop-request-notification",
+  "name": "LendLoop Request Notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-trigger-1",
+      "name": "Receive LendLoop Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "lendloop-request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst normalizedHeaders = {};\nfor (const [k, v] of Object.entries(headers)) {\n  normalizedHeaders[k.toLowerCase()] = Array.isArray(v) ? v[0] : v;\n}\n\nconst secret = ($env.LENDLOOP_WEBHOOK_SECRET || '').trim();\nif (!secret) {\n  throw new Error('LENDLOOP_WEBHOOK_SECRET is not configured in n8n environment');\n}\n\nconst tsHeader = String(normalizedHeaders['x-lendloop-timestamp'] || '').trim();\nconst sigHeader = String(normalizedHeaders['x-lendloop-signature'] || '').trim();\n\nif (!/^\\d+$/.test(tsHeader) || !sigHeader.startsWith('sha256=')) {\n  return [{ json: { verified: false, reason: 'Missing or malformed signature headers' } }];\n}\n\nconst ts = Number.parseInt(tsHeader, 10);\nconst now = Math.floor(Date.now() / 1000);\nif (Math.abs(now - ts) > 300) {\n  return [{ json: { verified: false, reason: 'Timestamp outside allowed 300s window' } }];\n}\n\nconst providedHex = sigHeader.slice('sha256='.length);\nif (!/^[0-9a-f]+$/i.test(providedHex) || providedHex.length % 2 !== 0) {\n  return [{ json: { verified: false, reason: 'Malformed signature hex' } }];\n}\n\nconst rawBody = item.binary?.data?.data\n  ? Buffer.from(item.binary.data.data, 'base64').toString('utf8')\n  : JSON.stringify(item.json.body ?? {});\n\nconst canonical = `${ts}.POST:${rawBody}`;\nconst expectedBuf = crypto.createHmac('sha256', secret).update(canonical).digest();\nconst providedBuf = Buffer.from(providedHex, 'hex');\n\nif (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {\n  return [{ json: { verified: false, reason: 'Invalid HMAC signature' } }];\n}\n\nconst body = item.json.body || JSON.parse(rawBody);\nconst eventLabels = {\n  request_created: 'New borrow request',\n  request_approved: 'Borrow request approved',\n  request_declined: 'Borrow request declined',\n  loan_returned: 'Tool marked returned',\n};\n\nconst minimalPayload = {\n  verified: true,\n  event: body.event,\n  loanId: body.loanId,\n  toolName: body.toolName,\n  category: body.category,\n  startDate: body.startDate,\n  endDate: body.endDate,\n  status: body.status,\n  summary: `${eventLabels[body.event] || 'Loan update'}: ${body.toolName} (${body.startDate} to ${body.endDate})`,\n};\n\nreturn [{ json: minimalPayload }];"
+      },
+      "id": "verify-hmac-2",
+      "name": "Verify HMAC Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "verified-check",
+              "leftValue": "={{ $json.verified }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-verified-3",
+      "name": "Signature Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NOTIFICATION_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: $json.event, loanId: $json.loanId, toolName: $json.toolName, category: $json.category, startDate: $json.startDate, endDate: $json.endDate, status: $json.status, summary: $json.summary }) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "id": "send-notification-4",
+      "name": "Send Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 220],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, event: $('Verify HMAC Signature').item.json.event }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-ok-5",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.reason || 'Unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "respond-401-6",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [960, 420]
+    }
+  ],
+  "connections": {
+    "Receive LendLoop Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC Signature": {
+      "main": [
+        [
+          {
+            "node": "Signature Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature Valid?": {
+      "main": [
+        [
+          {
+            "node": "Send Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloop-error-handler"
+  },
+  "pinData": {},
+  "tags": []
+}
